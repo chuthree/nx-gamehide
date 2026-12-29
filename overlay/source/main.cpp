@@ -10,6 +10,7 @@
 #include <set>
 #include <sys/stat.h>
 #include <vector>
+#include <zlib.h>
 
 namespace {
 using hgm::i18n::Text;
@@ -22,7 +23,32 @@ hgm::Status backend{};
 bool backendOnline = false;
 bool backendVersionMismatch = false;
 Result nsResult = 0, smResult = 0, sdResult = 0;
+int preferredNacpSlot = 0;
 std::string notice;
+
+int nacpSlotFor(SetLanguage lang) {
+    switch (lang) {
+    case SetLanguage_ENUS: return 0;
+    case SetLanguage_ENGB: return 1;
+    case SetLanguage_JA: return 2;
+    case SetLanguage_FR: return 3;
+    case SetLanguage_DE: return 4;
+    case SetLanguage_ES419: return 5;
+    case SetLanguage_ES: return 6;
+    case SetLanguage_IT: return 7;
+    case SetLanguage_NL: return 8;
+    case SetLanguage_FRCA: return 9;
+    case SetLanguage_PT: return 10;
+    case SetLanguage_RU: return 11;
+    case SetLanguage_KO: return 12;
+    case SetLanguage_ZHTW:
+    case SetLanguage_ZHHANT: return 13;
+    case SetLanguage_ZHCN:
+    case SetLanguage_ZHHANS: return 14;
+    case SetLanguage_PTBR: return 15;
+    default: return 0;
+    }
+}
 
 std::string hexId(u64 id) {
     char text[17];
@@ -100,16 +126,63 @@ void refreshCatalog() {
     }
 }
 
+std::string cleanName(const char *raw, size_t cap) {
+    const size_t len = strnlen(raw, cap);
+    std::string out;
+    for (size_t i = 0; i < len; ++i) {
+        unsigned char c = raw[i];
+        if (c < 0x20 || c == 0x7F) c = ' ';
+        if (c == ' ' && (out.empty() || out.back() == ' ')) continue;
+        out.push_back(static_cast<char>(c));
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
 std::string gameName(u64 id) {
     if (R_FAILED(nsResult)) return hexId(id);
     static NsApplicationControlData data;
     u64 size = 0;
     Result rc = nsGetApplicationControlData(NsApplicationControlSource_Storage, id, &data, sizeof(data), &size);
+    if (R_FAILED(rc) || size < sizeof(NacpStruct)) {
+        size = 0;
+        rc = nsGetApplicationControlData(NsApplicationControlSource_CacheOnly, id, &data, sizeof(data), &size);
+    }
     if (R_FAILED(rc) || size < sizeof(NacpStruct)) return hexId(id);
-    NacpLanguageEntry *entry = nullptr;
-    rc = nacpGetLanguageEntry(&data.nacp, &entry);
-    if (R_FAILED(rc) || !entry || !entry->name[0]) return hexId(id);
-    return std::string(entry->name, strnlen(entry->name, sizeof(entry->name)));
+    static NacpLanguageEntry decompressed[32];
+    const NacpLanguageEntry *entries = data.nacp.lang_data.lang;
+    int entryCount = 16;
+    if (data.nacp.titles_data_format == 1) {
+        const auto &cd = data.nacp.lang_data.compressed_data;
+        if (!cd.buffer_size || cd.buffer_size > sizeof(cd.buffer)) return hexId(id);
+        std::memset(decompressed, 0, sizeof(decompressed));
+        z_stream zs{};
+        zs.next_in = const_cast<Bytef *>(cd.buffer);
+        zs.avail_in = cd.buffer_size;
+        zs.next_out = reinterpret_cast<Bytef *>(decompressed);
+        zs.avail_out = sizeof(decompressed);
+        if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return hexId(id);
+        const int zrc = inflate(&zs, Z_FINISH);
+        inflateEnd(&zs);
+        if (zrc != Z_STREAM_END && zrc != Z_OK) return hexId(id);
+        entries = decompressed;
+        entryCount = 32;
+    }
+    const int preferred[] = {
+        preferredNacpSlot,
+        preferredNacpSlot == 14 ? 13 : (preferredNacpSlot == 13 ? 14 : 0),
+        0, 1, 2
+    };
+    for (int slot : preferred) {
+        if (slot < 0 || slot >= entryCount) continue;
+        std::string name = cleanName(entries[slot].name, sizeof(entries[slot].name));
+        if (!name.empty()) return name;
+    }
+    for (int slot = 0; slot < entryCount; ++slot) {
+        std::string name = cleanName(entries[slot].name, sizeof(entries[slot].name));
+        if (!name.empty()) return name;
+    }
+    return hexId(id);
 }
 
 void addAction(tsl::elm::List *list, const std::string &text, std::function<void()> fn) {
@@ -217,6 +290,9 @@ public:
             char code[sizeof(languageCode) + 1]{};
             std::memcpy(code, &languageCode, sizeof(languageCode));
             language = hgm::i18n::languageFor(code);
+            SetLanguage setLang = SetLanguage_ENUS;
+            if (R_SUCCEEDED(setMakeLanguage(languageCode, &setLang)))
+                preferredNacpSlot = nacpSlotFor(setLang);
         }
     }
     void exitServices() override {
