@@ -44,9 +44,9 @@ int main() {
     assert(parse("01000000000ab000") && count == 1 && ids[0] == 0x01000000000AB000ULL);
     assert(parse("0100000000020000\n0100000000010000") && count == 2);
     assert((std::set<uint64_t>(ids, ids + count) == std::set<uint64_t>{0x0100000000010000ULL, 0x0100000000020000ULL}));
+    assert(parse("05000A6B44D80000\n0100000000010800\nFFFFFFFFFFFFF000") && count == 3);
     for (auto s : std::vector<std::string>{"1", "010000000001000G", "0100000000010000\0X"s,
-                   "0000000000010000", "FFFFFFFFFFFFF000", "0100000000010800",
-                   "0100000000010000 \n"}) assert(!parse(s));
+                   "0000000000000000", "0100000000010000 \n"}) assert(!parse(s));
     std::string full;
     for (size_t i = 0; i < hgm::MaxHidden + 1; ++i) {
         char line[18];

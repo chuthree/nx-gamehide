@@ -164,7 +164,7 @@ void refreshCatalog() {
         if (!got) return;
         for (s32 i = 0; i < got; ++i) {
             u64 id = page[i].application_id;
-            if (hgm::isApplicationId(id)) catalog.push_back(id);
+            if (id) catalog.push_back(id);
         }
         offset += got;
     }

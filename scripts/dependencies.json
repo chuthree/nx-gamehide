@@ -2,7 +2,7 @@
   "sources": {
     "Atmosphere": {
       "url": "https://github.com/Atmosphere-NX/Atmosphere.git",
-      "revision": "36cc9a9f490da37dd1d5f958ee9a256be132cc1d",
+      "revision": "5a18bc2f00f87a53d229c65d8060e29eeff40b17",
       "license": "GPL-2.0-only"
     },
     "libnx": {

@@ -29,11 +29,6 @@ struct Status {
 static_assert(sizeof(Status) == 136);
 static_assert(offsetof(Status, reloads) == 112);
 
-inline bool isApplicationId(uint64_t id) {
-    return id >= UINT64_C(0x0100000000010000) &&
-           id <= UINT64_C(0x01FFFFFFFFFFFFFF) && !(id & 0xFFF);
-}
-
 // Invalid mode text must never opt in to interception. Missing-file defaults are chosen by the caller.
 inline bool parseBootMode(const char *data, size_t size, uint32_t &mode) {
     mode = DiagnosticsOnly;
@@ -44,7 +39,7 @@ inline bool parseBootMode(const char *data, size_t size, uint32_t &mode) {
     return true;
 }
 
-// Accept 16-digit hexadecimal application IDs with CRLF or LF endings.
+// Accept 16-digit hexadecimal non-zero title IDs with CRLF or LF endings.
 // Reject the whole policy on malformed input, overlong lines or overflow.
 inline bool parsePolicy(const char *data, size_t size, uint64_t *ids, size_t &count) {
     count = 0;
@@ -69,8 +64,8 @@ inline bool parsePolicy(const char *data, size_t size, uint64_t *ids, size_t &co
             else return false;
             id = (id << 4) | d;
         }
-        // Only application base IDs. No system titles, updates or DLC.
-        if (!isApplicationId(id)) return false;
+        // Allow non-standard forwarder title IDs returned by NS; reject zero.
+        if (!id) return false;
         bool exists = false;
         for (size_t j = 0; j < parsed; ++j) if (ids[j] == id) { exists = true; break; }
         if (!exists) {
