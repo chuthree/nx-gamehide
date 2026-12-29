@@ -17,7 +17,7 @@ Games and saves are kept.
 
 Requires [Atmosphère](https://github.com/Atmosphere-NX/Atmosphere), [Tesla Menu](https://github.com/WerWolv/Tesla-Menu) and [nx-ovlloader](https://github.com/WerWolv/nx-ovlloader).
 
-Tested on HOS 22.5.0 / Atmosphère 1.11.2.
+Targets HOS 12.0.0 – 23.6.0 (built with Atmosphère 1.12.3). Verified on HOS 22.5.0 and 23.6.0.
 
 1. Download `NX-GameHide-v<version>.zip` from [Releases](https://github.com/chuthree/nx-gamehide/releases).
 2. Extract it to the SD card root.

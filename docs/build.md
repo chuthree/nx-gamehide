@@ -1,6 +1,6 @@
 # Building
 
-Requires devkitPro (devkitA64 and switch-tools), Python 3.10+, Git, Make and a C++20 host compiler with ASan/UBSan support.
+Requires devkitPro (devkitA64, switch-tools, and switch-zlib), Python 3.10+, Git, Make and a C++20 host compiler with ASan/UBSan support.
 
 ```sh
 git clone --recurse-submodules https://github.com/chuthree/nx-gamehide.git

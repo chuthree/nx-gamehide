@@ -17,7 +17,7 @@
 
 需要 [Atmosphère](https://github.com/Atmosphere-NX/Atmosphere)、[Tesla Menu](https://github.com/WerWolv/Tesla-Menu) 和 [nx-ovlloader](https://github.com/WerWolv/nx-ovlloader)。
 
-已测试环境：HOS 22.5.0 / Atmosphère 1.11.2。
+适用于 HOS 12.0.0 – 23.6.0（基于 Atmosphère 1.12.3 构建），已实机验证 22.5.0、23.6.0。
 
 1. 从 [Releases](https://github.com/chuthree/nx-gamehide/releases) 下载 `NX-GameHide-v<版本号>.zip`。
 2. 解压到 SD 卡根目录。

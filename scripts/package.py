@@ -76,6 +76,7 @@ def third_party_notice():
     for name, info in metadata['sources'].items():
         lines.append(f"{name}: {info['url']} @ {info['revision']} ({info['license']})")
     lines += ['libtesla copyright (C) 2020 werwolv; GPLv2 selected.',
+              'zlib (zlib License): https://zlib.net/zlib_license.html',
               'GCC/libstdc++: https://www.gnu.org/licenses/gcc-exception-3.1.html',
               'newlib copyright source: ' + metadata['newlib_notice']['url']]
     stb = (ROOT / 'overlay/libtesla/include/stb_truetype.h').read_text()
