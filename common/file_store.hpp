@@ -1,6 +1,7 @@
 #pragma once
 #include "protocol.hpp"
 #include <cerrno>
+#include <cinttypes>
 #include <cstdio>
 #include <set>
 #include <string>
@@ -11,49 +12,39 @@ namespace hgm {
 inline bool loadPolicyFile(const std::string &path, std::set<uint64_t> &out) {
     FILE *file = std::fopen(path.c_str(), "rb");
     if (!file) {
-        const int reason = errno;
-        // A missing destination plus .old indicates an interrupted replacement.
-        // Refuse to silently overwrite its recovery copy on the next save.
-        if (reason == ENOENT) {
-            errno = 0;
-            const int oldResult = access((path + ".old").c_str(), F_OK);
-            if (oldResult != 0 && errno == ENOENT) {
-                out.clear(); return true;
-            }
-        }
+        if (errno == ENOENT) { out.clear(); return true; }
         return false;
     }
-    std::vector<char> data(MaxPolicyBytes + 1);
+    std::vector<char> data(MaxPolicyBytes);
     const size_t bytes = std::fread(data.data(), 1, data.size(), file);
-    bool ok = !std::ferror(file) && bytes <= MaxPolicyBytes;
-    if (std::fclose(file) != 0) ok = false;
+    const bool readOk = !std::ferror(file);
+    if (std::fclose(file) != 0 || !readOk) return false;
     std::vector<uint64_t> ids(MaxHidden);
-    size_t count = 0;
-    if (!ok || !parsePolicy(data.data(), bytes, ids.data(), count)) {
-        return false;
-    }
+    const size_t count = parsePolicy(data.data(), bytes, ids.data(), ids.size());
     out = std::set<uint64_t>(ids.begin(), ids.begin() + count);
     return true;
 }
-inline bool writeSynced(const std::string &path, const void *data, size_t bytes) {
-    FILE *file = std::fopen(path.c_str(), "wb");
+
+inline bool savePolicyFile(const std::string &path, const std::set<uint64_t> &ids) {
+    if (ids.size() > MaxHidden) return false;
+    std::string text;
+    text.reserve(ids.size() * 17);
+    char line[18];
+    for (uint64_t id : ids) {
+        std::snprintf(line, sizeof(line), "%016" PRIX64 "\n", id);
+        text += line;
+    }
+    const std::string temp = path + ".tmp";
+    FILE *file = std::fopen(temp.c_str(), "wb");
     if (!file) return false;
-    bool ok = std::fwrite(data, 1, bytes, file) == bytes;
+    bool ok = text.empty() || std::fwrite(text.data(), 1, text.size(), file) == text.size();
     if (std::fflush(file) != 0) ok = false;
     if (fsync(fileno(file)) != 0) ok = false;
     if (std::fclose(file) != 0) ok = false;
-    return ok;
-}
-enum class ReplaceResult { Saved, Failed, RecoveryRequired };
-// FAT does not guarantee replacement of an existing destination by rename.
-// Keep .old until the next transaction and roll back failed installations.
-inline ReplaceResult replaceFile(const std::string &path) {
-    const std::string old = path + ".old";
-    if (unlink(old.c_str()) && errno != ENOENT) return ReplaceResult::Failed;
-    const bool existed = rename(path.c_str(), old.c_str()) == 0;
-    if (!existed && errno != ENOENT) return ReplaceResult::Failed;
-    if (rename((path + ".tmp").c_str(), path.c_str()) == 0) return ReplaceResult::Saved;
-    if (existed && rename(old.c_str(), path.c_str())) return ReplaceResult::RecoveryRequired;
-    return ReplaceResult::Failed;
+    if (!ok) { unlink(temp.c_str()); return false; }
+    if (rename(temp.c_str(), path.c_str()) == 0) return true;
+    // FAT32 does not replace an existing file on rename.
+    if (unlink(path.c_str()) != 0 && errno != ENOENT) return false;
+    return rename(temp.c_str(), path.c_str()) == 0;
 }
 }

@@ -4,12 +4,13 @@
 #include "i18n.hpp"
 #include <algorithm>
 #include <cassert>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <random>
-#include <cstring>
-#include <utility>
-using namespace std::string_literals;
+#include <set>
+#include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 // Record payload follows the pinned libnx ns.h; filtering must preserve all fields.
@@ -19,6 +20,7 @@ struct Record {
     uint64_t last_updated;
     bool operator==(const Record &) const = default;
 };
+
 int main() {
     using namespace hgm::i18n;
     assert(languageFor("zh-CN") == Language::SimplifiedChinese);
@@ -36,42 +38,22 @@ int main() {
         assert(std::strstr(counts, "4096") && std::strstr(counts, "4097"));
         assert(std::strstr(prompt, "4096"));
     }
+
     uint64_t ids[hgm::MaxHidden];
-    size_t count;
-    auto parse = [&](const std::string &s) { return hgm::parsePolicy(s.data(), s.size(), ids, count); };
-    assert(parse("") && count == 0);
-    assert(parse("0100000000010000\r\n0100000000010000\n\n") && count == 1 && ids[0] == 0x0100000000010000ULL);
-    assert(parse("01000000000ab000") && count == 1 && ids[0] == 0x01000000000AB000ULL);
-    assert(parse("0100000000020000\n0100000000010000") && count == 2);
-    assert((std::set<uint64_t>(ids, ids + count) == std::set<uint64_t>{0x0100000000010000ULL, 0x0100000000020000ULL}));
-    assert(parse("05000A6B44D80000\n0100000000010800\nFFFFFFFFFFFFF000") && count == 3);
-    for (auto s : std::vector<std::string>{"1", "010000000001000G", "0100000000010000\0X"s,
-                   "0000000000000000", "0100000000010000 \n"}) assert(!parse(s));
+    auto parse = [&](const std::string &s) { return hgm::parsePolicy(s.data(), s.size(), ids, hgm::MaxHidden); };
+    assert(parse("") == 0);
+    assert(parse("0100000000010000\r\n0100000000010000\n\n") == 1 && ids[0] == 0x0100000000010000ULL);
+    assert(parse("  01000000000ab000 # comment\n") == 1 && ids[0] == 0x01000000000AB000ULL);
+    assert(parse("# header comment\n05000A6B44D80000\n0100000000010800\nbroken\n0000000000000000\n010000000001000G\n") == 2);
+    assert((std::set<uint64_t>(ids, ids + 2) == std::set<uint64_t>{0x05000A6B44D80000ULL, 0x0100000000010800ULL}));
+
     std::string full;
-    for (size_t i = 0; i < hgm::MaxHidden + 1; ++i) {
+    for (size_t i = 0; i < hgm::MaxHidden + 5; ++i) {
         char line[18];
         std::snprintf(line, sizeof(line), "%016llX\n", 0x0100000000010000ULL + i * 0x1000);
         full += line;
-        if (i + 1 == hgm::MaxHidden) {
-            assert(parse(full) && count == hgm::MaxHidden);
-            assert(parse(full + "0100000000010000\n") && count == hgm::MaxHidden);
-        }
     }
-    assert(!parse(full) && count == 0);
-    assert(!parse("0100000000010000\nbroken") && count == 0);
-    assert(!parse(std::string(hgm::MaxPolicyBytes + 1, '\n')));
-    uint32_t mode;
-    for (auto [input, expected] : {std::pair{"0", hgm::DiagnosticsOnly},
-                                   std::pair{"1\r\n", hgm::ForwardOnly},
-                                   std::pair{"2\n", hgm::Filter}}) {
-        assert(hgm::parseBootMode(input, std::strlen(input), mode));
-        assert(mode == expected);
-    }
-    for (auto input : {"", "3", "2x", "2\n\n", " 2"}) {
-        mode = hgm::Filter;
-        assert(!hgm::parseBootMode(input, std::strlen(input), mode));
-        assert(mode == hgm::DiagnosticsOnly);
-    }
+    assert(parse(full) == hgm::MaxHidden);
 
     auto checkPagination = [](size_t size, auto hidden, int32_t offset,
                               size_t capacity, size_t fetchLimit) {
@@ -97,21 +79,20 @@ int main() {
         assert(static_cast<size_t>(written) == wanted);
         for (size_t i = 0; i < wanted; ++i) assert(output[i] == expected[offset + i]);
         for (size_t i = wanted; i < output.size(); ++i) assert(output[i] == sentinel);
-        // Only count-only scans promise the total for the whole catalog.
         assert(hgm::scanVisible<Record>(0, nullptr, 0, total, written, removed, fetch, hidden) == hgm::ScanResult::Complete);
         assert(total == expected.size() && removed == size - expected.size() && written == 0);
     };
     auto noneHidden = [](uint64_t) { return false; };
     auto allHidden = [](uint64_t) { return true; };
     auto hiddenPrefix = [](uint64_t id) { return id < 260; };
-    checkPagination(0, noneHidden, 0, 4, 1000);       // empty catalog
-    checkPagination(300, noneHidden, 0, 150, 1000);   // output spans raw pages; payload/order preserved
-    checkPagination(300, hiddenPrefix, 0, 10, 1000);  // fully hidden pages must not end the visible list
-    checkPagination(300, hiddenPrefix, 7, 50, 1000);  // offset applies after filtering; partial final output
+    checkPagination(0, noneHidden, 0, 4, 1000);
+    checkPagination(300, noneHidden, 0, 150, 1000);
+    checkPagination(300, hiddenPrefix, 0, 10, 1000);
+    checkPagination(300, hiddenPrefix, 7, 50, 1000);
     checkPagination(300, allHidden, 0, 4, 1000);
-    checkPagination(300, hiddenPrefix, 40, 4, 1000);  // offset at visible EOF
-    checkPagination(300, hiddenPrefix, 50, 4, 1000);  // offset beyond visible EOF
-    checkPagination(300, hiddenPrefix, 2, 10, 7);     // a short nonempty fetch is not necessarily EOF
+    checkPagination(300, hiddenPrefix, 40, 4, 1000);
+    checkPagination(300, hiddenPrefix, 50, 4, 1000);
+    checkPagination(300, hiddenPrefix, 2, 10, 7);
     std::mt19937 rng(42);
     for (int trial = 0; trial < 1000; ++trial) {
         const size_t size = rng() % 1500;
@@ -139,37 +120,15 @@ int main() {
     assert(hgm::scanVisible<Record>(0, nullptr, 0, total, written, removed, forever, noneHidden) == hgm::ScanResult::LimitReached);
 
     char dir[] = "/tmp/nx-gamehide-tests-XXXXXX";
-    assert(mkdtemp(dir)); const std::string path = std::string(dir) + "/policy";
+    assert(mkdtemp(dir));
+    const std::string path = std::string(dir) + "/policy";
     std::set<uint64_t> policy{123};
     assert(hgm::loadPolicyFile(path, policy) && policy.empty());
-    assert(hgm::writeSynced(path + ".tmp", "0100000000010000\n", 17));
-    assert(hgm::replaceFile(path) == hgm::ReplaceResult::Saved);
-    assert(hgm::loadPolicyFile(path, policy) && policy == std::set<uint64_t>{0x0100000000010000ULL});
-    assert(hgm::replaceFile(path) == hgm::ReplaceResult::Failed); // no temp: rollback
-    assert(hgm::loadPolicyFile(path, policy) && policy == std::set<uint64_t>{0x0100000000010000ULL});
-    assert(hgm::writeSynced(path + ".tmp", "0100000000020000\n", 17));
-    assert(hgm::replaceFile(path) == hgm::ReplaceResult::Saved);
-    assert(hgm::loadPolicyFile(path, policy) && policy == std::set<uint64_t>{0x0100000000020000ULL});
-    assert(hgm::writeSynced(path, "broken", 6)); // external corruption must not replace loaded state
-    assert(!hgm::loadPolicyFile(path, policy) && policy == std::set<uint64_t>{0x0100000000020000ULL});
-    const std::string oversized(hgm::MaxPolicyBytes + 1, '\n');
-    assert(hgm::writeSynced(path, oversized.data(), oversized.size()));
-    assert(!hgm::loadPolicyFile(path, policy) && policy == std::set<uint64_t>{0x0100000000020000ULL});
-    assert(hgm::writeSynced(path, "0100000000010000\n", 17));
-    fs::remove(path + ".old");
-    fs::rename(path, path + ".old"); // interrupted replacement: valid recovery copy, no destination
-    assert(!hgm::loadPolicyFile(path, policy) && policy == std::set<uint64_t>{0x0100000000020000ULL});
-    fs::rename(path + ".old", path);
-    assert(hgm::loadPolicyFile(path, policy) && policy == std::set<uint64_t>{0x0100000000010000ULL});
-    assert(hgm::writeSynced(path + ".tmp", "0100000000020000\n", 17));
-    fs::create_directory(path + ".old"); // cannot unlink a directory: preserve original
-    assert(hgm::replaceFile(path) == hgm::ReplaceResult::Failed);
-    assert(hgm::loadPolicyFile(path, policy) && policy == std::set<uint64_t>{0x0100000000010000ULL});
-    assert(!hgm::writeSynced(path + ".old", "x", 1));
-    fs::remove_all(path + ".old");
-    assert(hgm::writeSynced(path + ".tmp", "", 0));
-    assert(hgm::replaceFile(path) == hgm::ReplaceResult::Saved);
-    assert(hgm::loadPolicyFile(path, policy) && policy.empty()); // restore all
+    assert(hgm::savePolicyFile(path, {0x0100000000010000ULL, 0x05000A6B44D80000ULL}));
+    assert((hgm::loadPolicyFile(path, policy) &&
+            policy == std::set<uint64_t>{0x0100000000010000ULL, 0x05000A6B44D80000ULL}));
+    assert(hgm::savePolicyFile(path, {}));
+    assert(hgm::loadPolicyFile(path, policy) && policy.empty());
     fs::remove_all(dir);
-    std::cout << "parser, pagination boundaries, 1000 randomized cases, limits and file recovery passed\n";
+    std::cout << "parser, pagination boundaries, 1000 randomized cases, and file store passed\n";
 }

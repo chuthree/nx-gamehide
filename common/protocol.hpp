@@ -1,79 +1,68 @@
 #pragma once
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 
 namespace hgm {
 constexpr const char *Directory = "sdmc:/config/nx-gamehide";
 constexpr const char *PolicyPath = "sdmc:/config/nx-gamehide/hidden_games.txt";
 constexpr const char *DisablePath = "sdmc:/config/nx-gamehide/disable.flag";
-constexpr const char *ModePath = "sdmc:/config/nx-gamehide/boot_mode.txt";
+constexpr const char *DebugFlagPath = "sdmc:/config/nx-gamehide/debug.flag";
 constexpr const char *LogPath = "sdmc:/config/nx-gamehide/boot.log";
-constexpr const char *PreviousLogPath = "sdmc:/config/nx-gamehide/boot.previous.log";
 constexpr const char *Version = "0.1.0";
 constexpr const char *ServiceName = "hgm:ctl";
 constexpr size_t MaxHidden = 4096;
-constexpr size_t MaxPolicyBytes = MaxHidden * 18;
-constexpr uint32_t Protocol = 4;
-enum BootMode : uint32_t { DiagnosticsOnly = 0, ForwardOnly = 1, Filter = 2 };
-enum Flags : uint32_t { PolicyInvalid = 1, EmergencyDisabled = 2, ModernPathUnknown = 4, MitmUnavailable = 8, ModeInvalid = 16 };
-struct Status {
-    uint32_t protocol, flags, hos_version, hidden_count;
-    uint64_t sessions, manager_getters, list_calls, count_calls, filtered_records;
-    uint64_t readonly_getters, forward_fallbacks;
-    uint32_t last_result, reserved;
-    uint32_t boot_mode, stage, last_command, log_result;
-    uint64_t readonly_wrapped, readonly_list_calls;
-    uint64_t reloads, update_event_requests;
-    uint32_t refresh_result, event_ready;
+constexpr size_t MaxPolicyBytes = 128 * 1024;
+constexpr uint32_t Protocol = 5;
+
+enum Flags : uint32_t {
+    EmergencyDisabled = 1,
+    MitmUnavailable = 2,
+    SdUnavailable = 4,
 };
-static_assert(sizeof(Status) == 136);
-static_assert(offsetof(Status, reloads) == 112);
 
-// Invalid mode text must never opt in to interception. Missing-file defaults are chosen by the caller.
-inline bool parseBootMode(const char *data, size_t size, uint32_t &mode) {
-    mode = DiagnosticsOnly;
-    if (size && data[size - 1] == '\n') --size;
-    if (size && data[size - 1] == '\r') --size;
-    if (size != 1 || data[0] < '0' || data[0] > '2') return false;
-    mode = static_cast<uint32_t>(data[0] - '0');
-    return true;
-}
+struct Status {
+    uint32_t protocol;
+    uint32_t flags;
+    uint32_t hos_version;
+    uint32_t hidden_count;
+};
+static_assert(sizeof(Status) == 16);
 
-// Accept 16-digit hexadecimal non-zero title IDs with CRLF or LF endings.
-// Reject the whole policy on malformed input, overlong lines or overflow.
-inline bool parsePolicy(const char *data, size_t size, uint64_t *ids, size_t &count) {
-    count = 0;
-    if (size > MaxPolicyBytes) return false;
+// Parse one 16-digit hexadecimal non-zero title ID per line.
+// Blank lines, '#' comments, and unrecognized lines are skipped.
+inline size_t parsePolicy(const char *data, size_t size, uint64_t *ids, size_t capacity = MaxHidden) {
     size_t parsed = 0;
     size_t pos = 0;
-    while (pos < size) {
+    while (pos < size && parsed < capacity) {
         size_t start = pos;
         while (pos < size && data[pos] != '\n') ++pos;
-        size_t len = pos - start;
+        size_t end = pos;
         if (pos < size) ++pos;
-        if (len && data[start + len - 1] == '\r') --len;
-        if (!len) continue;
-        if (len != 16) return false;
+        // Strip inline comments and surrounding ASCII whitespace.
+        for (size_t i = start; i < end; ++i) {
+            if (data[i] == '#') { end = i; break; }
+        }
+        while (start < end && (data[start] == ' ' || data[start] == '\t' || data[start] == '\r')) ++start;
+        while (end > start && (data[end - 1] == ' ' || data[end - 1] == '\t' || data[end - 1] == '\r')) --end;
+        if (end - start != 16) continue;
         uint64_t id = 0;
-        for (size_t j = 0; j < len; ++j) {
-            unsigned char c = data[start + j];
+        bool valid = true;
+        for (size_t i = start; i < end; ++i) {
+            unsigned char c = data[i];
             unsigned d;
             if (c >= '0' && c <= '9') d = c - '0';
             else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
             else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
-            else return false;
+            else { valid = false; break; }
             id = (id << 4) | d;
         }
-        // Allow non-standard forwarder title IDs returned by NS; reject zero.
-        if (!id) return false;
+        if (!valid || !id) continue;
         bool exists = false;
-        for (size_t j = 0; j < parsed; ++j) if (ids[j] == id) { exists = true; break; }
-        if (!exists) {
-            if (parsed == MaxHidden) return false;
-            ids[parsed++] = id;
+        for (size_t j = 0; j < parsed; ++j) {
+            if (ids[j] == id) { exists = true; break; }
         }
+        if (!exists) ids[parsed++] = id;
     }
-    count = parsed;
-    return true;
+    return parsed;
 }
 }
