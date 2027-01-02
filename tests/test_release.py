@@ -61,5 +61,15 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             package.validate_binaries(exefs, overlay[:0x80], '0.1.0')
 
+    def test_toolbox_json(self):
+        toolbox = (ROOT / 'backend/toolbox.json').read_bytes()
+        info = package.validate_toolbox(toolbox)
+        self.assertEqual(info['tid'], '00FF48474D000001')
+        self.assertTrue(info['requires_reboot'])
+        for bad in (b'{}', b'{"name":"NX-GameHide","tid":"0000000000000000","requires_reboot":true}',
+                    b'{"name":"","tid":"00FF48474D000001","requires_reboot":true}'):
+            with self.assertRaises(ValueError):
+                package.validate_toolbox(bad)
+
 if __name__ == '__main__':
     unittest.main()

@@ -70,6 +70,15 @@ def validate_binaries(exefs, overlay, version):
         raise ValueError('overlay version does not match source')
     return files
 
+def validate_toolbox(data, expected_tid='00FF48474D000001'):
+    info = json.loads(data.decode('utf-8'))
+    if (not isinstance(info, dict)
+            or not isinstance(info.get('name'), str) or not info['name'].strip()
+            or info.get('tid') != expected_tid
+            or not isinstance(info.get('requires_reboot'), bool)):
+        raise ValueError('invalid toolbox.json')
+    return info
+
 def third_party_notice():
     metadata = json.loads((ROOT / 'scripts/dependencies.json').read_text())
     lines = ['Third-party software (combined distribution: GPL-2.0-only)']
@@ -95,10 +104,13 @@ def main():
     files = validate_binaries(exefs, overlay, version)
     if files['main'] != (BUILD_ROOT / 'backend/main').read_bytes() or files['main.npdm'] != (BUILD_ROOT / 'backend/main.npdm').read_bytes():
         raise ValueError('stale ExeFS; rebuild first')
+    toolbox = (ROOT / 'backend/toolbox.json').read_bytes()
+    validate_toolbox(toolbox)
     notice = third_party_notice()
     sd = {
         'switch/.overlays/nx-gamehide.ovl': overlay,
         'atmosphere/contents/00FF48474D000001/exefs.nsp': exefs,
+        'atmosphere/contents/00FF48474D000001/toolbox.json': toolbox,
         'atmosphere/contents/00FF48474D000001/flags/boot2.flag': b'',
         'atmosphere/contents/00FF48474D000001/LICENSE': (ROOT / 'LICENSE').read_bytes(),
         'atmosphere/contents/00FF48474D000001/NOTICE.txt': notice,
