@@ -7,6 +7,7 @@
 namespace nh {
 using namespace ams;
 alignas(16) uint64_t hidden[hgm::MaxHidden];
+char policyText[hgm::MaxPolicyBytes];
 size_t hiddenCount;
 hgm::Status status{.protocol = hgm::Protocol};
 bool sdMounted;
@@ -66,11 +67,10 @@ void loadPolicy() {
     if (R_FAILED(rc)) return;
     ON_SCOPE_EXIT { fs::CloseFile(file); };
     s64 bytes = 0;
-    static char text[hgm::MaxPolicyBytes];
     if (R_SUCCEEDED(fs::GetFileSize(&bytes, file)) && bytes > 0) {
-        const size_t toRead = std::min(static_cast<size_t>(bytes), sizeof(text));
-        if (R_SUCCEEDED(fs::ReadFile(file, 0, text, toRead))) {
-            hiddenCount = hgm::parsePolicy(text, toRead, hidden, hgm::MaxHidden);
+        const size_t toRead = std::min(static_cast<size_t>(bytes), sizeof(policyText));
+        if (R_SUCCEEDED(fs::ReadFile(file, 0, policyText, toRead))) {
+            hiddenCount = hgm::parsePolicy(policyText, toRead, hidden, hgm::MaxHidden);
             std::sort(hidden, hidden + hiddenCount);
             status.hidden_count = hiddenCount;
         }
@@ -143,7 +143,6 @@ ams::Result reloadPolicy(u32 *notified) {
     bool disabled = false;
     R_TRY(fs::HasFile(&disabled, hgm::DisablePath));
     R_UNLESS(!disabled, sf::cmif::ResultInvalidOutRawSize());
-    static char text[hgm::MaxPolicyBytes];
     static u64 pending[hgm::MaxHidden];
     size_t count = 0;
     fs::FileHandle file;
@@ -154,9 +153,9 @@ ams::Result reloadPolicy(u32 *notified) {
         s64 size = 0;
         R_TRY(fs::GetFileSize(&size, file));
         if (size > 0) {
-            const size_t toRead = std::min(static_cast<size_t>(size), sizeof(text));
-            R_TRY(fs::ReadFile(file, 0, text, toRead));
-            count = hgm::parsePolicy(text, toRead, pending, hgm::MaxHidden);
+            const size_t toRead = std::min(static_cast<size_t>(size), sizeof(policyText));
+            R_TRY(fs::ReadFile(file, 0, policyText, toRead));
+            count = hgm::parsePolicy(policyText, toRead, pending, hgm::MaxHidden);
         }
     }
     std::sort(pending, pending + count);
